@@ -146,7 +146,7 @@ def perform_search(principal, query, kind="products"):
         if key in attrs and spec.get("type") == "measure" and not measurement(attrs[key], spec.get("dimension")):
             raise ServiceError("invalid_measurement", "Medida inválida: " + key)
     sources = list(client.sources.filter(enabled=True, terms_accepted=True).order_by("pk")[:4])
-    signature = {"query": query, "kind": kind, "rules": rules,
+    signature = {"ranking_version": 2, "query": query, "kind": kind, "rules": rules,
                  "sources": [(s.id, s.base_url, s.kind, s.trusted_internal) for s in sources],
                  "configuration": client.configuration,
                  "index_count": Product.objects.filter(client=client).count(),

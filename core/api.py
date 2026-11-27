@@ -17,6 +17,7 @@ from .errors import ServiceError
 from .rules import validate_rules, normalize
 from .search import perform_search, search_data, candidate_data, check_source, web_url
 from .images import import_image, accessible_assets, asset_data, asset_path, library_ready
+from .previews import candidate_preview
 
 api = NinjaAPI(title="Buscador Max", version="1.0.0", docs_url=None, openapi_url=None,
                auth=[TokenAuth(), PanelAuth()])
@@ -91,6 +92,13 @@ def search_detail(request, search_id: str):
 def candidate_detail(request, candidate_id: str):
     p = require(request, "search")
     return ok(candidate_data(get_object_or_404(Candidate, pk=candidate_id, search__client=p.client)))
+
+@api.post("/candidates/{candidate_id}/preview", tags=["Búsquedas"])
+def preview_candidate(request, candidate_id: str):
+    p = require(request, "search")
+    candidate = get_object_or_404(Candidate.objects.select_related("search", "source"),
+                                  pk=candidate_id, search__client=p.client)
+    return ok(candidate_preview(p, candidate))
 
 @api.get("/library", tags=["Biblioteca"])
 def library(request, q: str = "", state: str = "", page: int = 1):

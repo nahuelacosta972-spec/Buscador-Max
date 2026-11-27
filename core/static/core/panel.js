@@ -891,71 +891,196 @@ function sourceEditor(s) {
 views.search = async () => {
   const { data } = await api("profiles");
   profileRows = data;
-  return `<div class="search-layout"><form id="test-search" class="card search-form"><h2 class="full">Nueva búsqueda</h2>${input("Producto", "name", "", "text", 'required minlength="2" placeholder="Ej.: champú neutro"')}${input("Marca · opcional", "brand", "", "text", 'placeholder="Nombre de marca o genérico"')}<label>Perfil<select name="profile" id="search-profile">${data.map((p) => `<option value="${esc(p.slug)}">${esc(p.name)}</option>`).join("")}</select></label><label>Buscar<select name="kind"><option value="products">Productos</option><option value="images">Imágenes</option></select></label><div id="search-attrs" class="full"></div>${input("Código de fabricante · opcional", "manufacturer_code")}${input("Código de barras · opcional", "barcode")}<button class="primary" type="submit">${icon("search")} Buscar</button><div class="notice">Los resultados son candidatos. Las imágenes requieren revisión visual y derechos de uso antes de aprobarse.</div></form><section class="card" id="search-results">${empty("Encontrá el producto correcto", "Elegí un perfil y escribí lo que querés buscar.")}</section></div>`;
+  return '<div class="search-layout"><form id="test-search" class="card search-form compact-search"><h2 class="full">Nueva búsqueda</h2>' +
+    '<div class="full">' + input("Producto", "name", "", "text", 'required minlength="2" maxlength="300" placeholder="Ej.: producto y medida"') + '</div>' +
+    '<label>Perfil<select name="profile" id="search-profile">' + data.map(p => '<option value="' + esc(p.slug) + '">' + esc(p.name) + '</option>').join("") + '</select></label>' +
+    '<label>Buscar<select name="kind" id="search-kind"><option value="images">Imágenes</option><option value="products">Productos</option></select></label>' +
+    '<details class="full search-advanced"><summary>Búsqueda avanzada</summary><div class="form-grid">' +
+    input("Marca · opcional", "brand", "", "text", 'maxlength="120" placeholder="Marca o genérico"') +
+    '<div id="search-attrs" class="full"></div>' +
+    input("Código de fabricante · opcional", "manufacturer_code") +
+    input("Código de barras · opcional", "barcode") +
+    '</div></details><button class="primary full" type="submit">' + icon("search") + ' Buscar</button>' +
+    '<div class="notice full">Las coincidencias textuales no verifican la imagen ni los derechos de uso.</div></form>' +
+    '<section class="card" id="search-results">' + empty("Encontrá el producto correcto", "Escribí lo que querés buscar.") + '</section></div>';
 };
 bind.search = () => {
+  const form = $("#test-search"), result = $("#search-results");
+  const advanced = form.querySelector(".search-advanced");
+  const stamp = generation;
+  const active = () => stamp === generation && result.isConnected;
+  const labels = {model:"Modelo",material:"Material",size:"Medida",thread:"Rosca",power:"Potencia",
+    voltage:"Tensión",volume:"Volumen",presentation:"Presentación",weight:"Peso",line:"Línea",
+    tone:"Tono",color:"Color",fragrance:"Fragancia",variant:"Variante"};
   function attrs() {
-    const p = profileRows.find((p) => p.slug === $("#search-profile").value);
-    $("#search-attrs").innerHTML = `<div class="form-grid">${Object.entries(
-      p?.rules.attributes || {},
-    )
-      .map(([k, s]) =>
-        input(
-          k + (s.required ? " *" : " · opcional"),
-          "attr_" + k,
-          "",
-          "text",
-          `${s.required ? "required" : ""} maxlength="200"`,
-        ),
-      )
-      .join("")}</div>`;
+    const p = profileRows.find(p => p.slug === $("#search-profile").value);
+    const specs = Object.entries(p?.rules.attributes || {});
+    $("#search-attrs").innerHTML = '<div class="form-grid">' + specs.map(([k,s]) =>
+      input((labels[k] || k) + (s.required ? " *" : " · opcional"), "attr_" + k, "", "text",
+        (s.required ? "required " : "") + 'maxlength="200"')).join("") + '</div>';
+    if (specs.some(([,s]) => s.required)) advanced.open = true;
   }
   $("#search-profile").onchange = attrs;
+  form.addEventListener("invalid", e => { if (advanced.contains(e.target)) advanced.open = true; }, true);
   attrs();
-  $("#test-search").onsubmit = async (e) => {
+  function origin(c) {
+    try {
+      const url = new URL(c.url);
+      if (url.protocol === "https:" && !url.username && !url.password)
+        return '<a class="button small" href="' + esc(url.href) + '" target="_blank" rel="noopener noreferrer">Ver procedencia ↗</a>';
+    } catch {}
+    return "";
+  }
+  function importButton(c) {
+    return c.image_url ? '<button class="small" data-import="' + esc(c.id) + '">Importar para revisión</button>' : "";
+  }
+  function bindImport(root) {
+    root.querySelectorAll("[data-import]").forEach(b => b.onclick = () =>
+      formDialog("Importar imagen para revisión",
+        '<div class="notice full">Sólo se permite importar desde fuentes autorizadas. La imagen quedará pendiente de revisión.</div><label class="full">Derecho o permiso de uso<textarea name="rights" required minlength="10" maxlength="500" placeholder="Detallá la autorización para incorporar esta imagen."></textarea></label>',
+        async f => api("images/import", "POST", {candidate_id:b.dataset.import, rights:f.get("rights")})));
+  }
+  function meta(data) {
+    return '<div class="result-meta"><span class="pill">' + data.elapsed_ms + ' ms</span><span class="pill">' +
+      data.candidates.length + ' candidatos</span>' + (data.cache_hit ? '<span class="pill">Caché</span>' : "") +
+      (data.degraded ? '<span class="pill orange">Servicio degradado</span>' : "") +
+      '</div><p class="muted">' + data.sources.map(s => esc(s.name) + ": " + esc(s.state) +
+        (s.error_code ? " (" + esc(s.error_code) + ")" : "")).join(" · ") + '</p>';
+  }
+  function renderProducts(data) {
+    result.innerHTML = meta(data) + (data.candidates.length ? data.candidates.map(c =>
+      '<article class="result-item"><div class="result-top"><h3>' + esc(c.title) + '</h3>' + pill(c.classification) +
+      '</div><p>' + c.reasons.map(esc).join(" · ") + '</p><p>Coincidencia textual: ' + Math.round(c.score*100) +
+      ' %. Imagen sin verificar.</p><div class="actions">' + origin(c) + importButton(c) + '</div></article>').join("") :
+      empty("Sin resultados", "Revisá la consulta o las fuentes."));
+    bindImport(result);
+  }
+  async function renderImages(data, run) {
+    const candidates = data.candidates.filter(c => c.image_url);
+    result.innerHTML = meta(data) +
+      '<div class="gallery-controls"><label>Resolución<select id="gallery-mode"><option value="high">Igual o mayor al mínimo</option><option value="all">Todas</option><option value="low">Menor al mínimo</option></select></label>' +
+      '<label>Mínimo · lado mayor (px)<input id="gallery-min" type="number" min="16" max="16000" step="1" value="800"></label></div>' +
+      '<p class="muted" id="gallery-count" aria-live="polite"></p><div class="candidate-grid" id="gallery-match"></div>' +
+      '<details open class="gallery-unknown"><summary>Sin resolución verificada</summary><p class="muted">No se cuentan como coincidencias del filtro.</p><div class="candidate-grid" id="gallery-pending"></div></details>' +
+      '<div class="form-actions"><button id="gallery-more">Cargar más fotografías</button></div>' +
+      '<p class="muted">Vista previa temporal. Se respeta el acceso autorizado y robots.txt; una fuente puede no permitir la vista. Importar no equivale a aprobar.</p>';
+    const match = $("#gallery-match"), pending = $("#gallery-pending"), more = $("#gallery-more");
+    const mode = $("#gallery-mode"), minimum = $("#gallery-min"), count = $("#gallery-count");
+    const entries = [];
+    let next = 0, loading = false;
+    const alive = () => active() && run === searchRun && more.isConnected;
+    const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+    function apply() {
+      if (!alive()) return;
+      const threshold = minimum.validity.valid && minimum.value !== "" ? Number(minimum.value) : 800;
+      let shown = 0, unknown = 0, hidden = 0;
+      for (const entry of entries) {
+        const known = entry.width > 0 && entry.height > 0;
+        const large = known && Math.max(entry.width, entry.height) >= threshold;
+        if (!known) {
+          pending.append(entry.el);
+          entry.el.hidden = false;
+          unknown++;
+        } else {
+          match.append(entry.el);
+          entry.el.hidden = !(mode.value === "all" || (mode.value === "high" ? large : !large));
+          if (entry.el.hidden) hidden++; else shown++;
+        }
+      }
+      count.textContent = shown + " coinciden · " + unknown + " sin verificar · " + hidden + " fuera del filtro · " +
+        next + " de " + candidates.length + " candidatos procesados o pendientes";
+      more.hidden = next >= candidates.length;
+    }
+    mode.onchange = apply;
+    minimum.oninput = apply;
+    function makeEntry(c) {
+      const el = document.createElement("article");
+      el.className = "candidate-card";
+      el.innerHTML = '<div class="candidate-picture"><span>Verificando…</span></div><div class="candidate-info"><h3>' +
+        esc(c.title) + '</h3>' + pill(c.classification) +
+        '<p class="candidate-size muted">Resolución pendiente</p><details><summary>Coincidencia textual: ' +
+        Math.round(c.score*100) + ' %</summary><p>' + c.reasons.map(esc).join(" · ") +
+        '</p></details><div class="candidate-actions">' + origin(c) + importButton(c) + '</div></div>';
+      const entry = {el, width:0, height:0};
+      pending.append(el);
+      entries.push(entry);
+      bindImport(el);
+      return entry;
+    }
+    async function loadMore() {
+      if (loading || !alive()) return;
+      loading = true;
+      more.disabled = true;
+      more.textContent = "Comprobando fotografías…";
+      const end = Math.min(next + 6, candidates.length);
+      try {
+        while (next < end && alive()) {
+          const c = candidates[next++];
+          const entry = makeEntry(c);
+          apply();
+          // The source cooldown is shared with normal searches. Pace each preview.
+          await sleep(2100);
+          if (!alive()) return;
+          try {
+            const { data: photo } = await api("candidates/" + encodeURIComponent(c.id) + "/preview", "POST", {});
+            if (!alive()) return;
+            entry.width = photo.width; entry.height = photo.height;
+            const img = document.createElement("img");
+            img.src = "data:image/webp;base64," + photo.thumbnail_base64;
+            img.alt = c.title;
+            const zoom = document.createElement("button");
+            zoom.className = "candidate-zoom";
+            zoom.type = "button";
+            zoom.setAttribute("aria-label", "Ampliar vista previa");
+            zoom.append(img);
+            zoom.onclick = () => showDialog("Vista previa", '<img class="review-image" src="' + esc(img.src) +
+              '" alt="' + esc(c.title) + '"><p>' + esc(c.title) + '</p><p>' + photo.width + ' × ' + photo.height +
+              ' px · Original comprobado, identidad y derechos pendientes.</p>' + origin(c));
+            entry.el.querySelector(".candidate-picture").replaceChildren(zoom);
+            entry.el.querySelector(".candidate-size").textContent = photo.width + " × " + photo.height + " px";
+          } catch (error) {
+            if (!alive()) return;
+            entry.el.querySelector(".candidate-picture").textContent = "Vista no disponible";
+            entry.el.querySelector(".candidate-size").textContent = "Sin verificar: " + error.message;
+          }
+          apply();
+        }
+      } finally {
+        if (alive()) {
+          loading = false;
+          more.disabled = false;
+          more.textContent = "Cargar 6 más";
+          apply();
+        }
+      }
+    }
+    more.onclick = loadMore;
+    apply();
+    if (candidates.length) await loadMore();
+  }
+  let searchRun = 0;
+  form.onsubmit = async e => {
     e.preventDefault();
-    const f = new FormData(e.target),
-      button = e.submitter;
+    const run = ++searchRun, f = new FormData(form), button = e.submitter;
     button.disabled = true;
-    $("#search-results").innerHTML = empty(
-      "Buscando…",
-      "Consultando las fuentes disponibles.",
-    );
+    result.innerHTML = empty("Buscando…", "Consultando las fuentes disponibles.");
     try {
       const attributes = {};
-      for (const [k, v] of f)
+      for (const [k,v] of f)
         if (k.startsWith("attr_") && v.trim()) attributes[k.slice(5)] = v;
       const { data } = await api(f.get("kind") + "/search", "POST", {
-        name: f.get("name"),
-        brand: f.get("brand"),
-        profile: f.get("profile"),
-        manufacturer_code: f.get("manufacturer_code"),
-        barcode: f.get("barcode"),
-        attributes,
-        limit: 20,
+        name:f.get("name"), brand:f.get("brand"), profile:f.get("profile"),
+        manufacturer_code:f.get("manufacturer_code"), barcode:f.get("barcode"), attributes,
+        limit:f.get("kind") === "images" ? 50 : 20
       });
-      $("#search-results").innerHTML =
-        `<div class="result-meta"><span class="pill">${data.elapsed_ms} ms</span><span class="pill">${data.candidates.length} candidatos</span>${data.cache_hit ? '<span class="pill">Caché</span>' : ""}${data.degraded ? '<span class="pill orange">Servicio degradado</span>' : ""}</div><p class="muted">${data.sources.map((s) => esc(s.name) + ": " + esc(s.state) + (s.error_code ? " (" + esc(s.error_code) + ")" : "")).join(" · ")}</p>${data.candidates.length ? data.candidates.map((c) => `<article class="result-item"><div class="result-top"><h3>${esc(c.title)}</h3>${pill(c.classification)}</div><p>${c.reasons.map(esc).join(" · ")}</p><p>Coincidencia textual: ${Math.round(c.score * 100)} %. Imagen sin verificar.</p><div class="actions">${c.url ? `<a class="button small" href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">Ver procedencia ↗</a>` : ""}${c.image_url ? `<button class="small" data-import="${c.id}">Importar para revisión</button>` : ""}</div></article>`).join("") : empty("Sin resultados", "Revisá la consulta o configurá fuentes en Configuración.")}`;
-      document.querySelectorAll("[data-import]").forEach(
-        (b) =>
-          (b.onclick = () =>
-            formDialog(
-              "Importar imagen para revisión",
-              `<div class="notice full">La importación verifica la fuente, el archivo y los límites. La imagen permanecerá pendiente de revisión.</div><label class="full">Derecho o permiso de uso<textarea name="rights" required minlength="10" maxlength="500" placeholder="Detallá la autorización para incorporar esta imagen."></textarea></label>`,
-              async (f) => {
-                await api("images/import", "POST", {
-                  candidate_id: b.dataset.import,
-                  rights: f.get("rights"),
-                });
-              },
-            )),
-      );
+      if (!active() || run !== searchRun) return;
+      if (f.get("kind") === "images") {
+        // Load previews asynchronously so the search form remains usable.
+        renderImages(data, run).catch(error => { if (active() && run === searchRun) toast(error.message); });
+      } else renderProducts(data);
     } catch (error) {
-      $("#search-results").innerHTML =
-        `<div class="notice error">${esc(error.message)}</div>`;
-    } finally {
-      button.disabled = false;
-    }
+      if (active() && run === searchRun) result.innerHTML = '<div class="notice error">' + esc(error.message) + '</div>';
+    } finally { button.disabled = false; }
   };
 };
 views.library = async () => {

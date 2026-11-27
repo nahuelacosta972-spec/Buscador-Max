@@ -59,3 +59,18 @@ Sesión de operador y CSRF. Rutas `/admin/` para clientes, credenciales, perfile
 Éxito: `{"data":...,"meta":...}`. Error: `{"error":{"code":"...","message":"..."}}`. 401 autenticación, 403 permiso/CSRF, 404 recurso ajeno o inexistente sin distinguirlos, 409 conflicto/capacidad, 422 parámetros, 429 cuota/concurrencia/intervalo con `Retry-After`, 503 biblioteca no disponible.
 
 Biblioteca: filtros `q`, `state`, `page`, páginas de 24. Auditoría: páginas de 50. Listas administrativas acotadas a 500; para administración masiva deberá ampliarse paginación.
+
+
+### Vista previa transitoria de candidatos
+
+POST /api/v1/candidates/{candidate_id}/preview (sesión con CSRF o token con permiso search).
+Sólo candidatos de búsquedas de imágenes completadas del cliente autenticado, fuente asignada,
+habilitada y autorizada. No recibe URL. Consume cuota y concurrencia de búsqueda y respeta
+intervalo de fuente, validación DNS/TLS, robots.txt y límites de bytes/píxeles. No permite
+redirecciones ni consulta de imagen si robots exige demora. Devuelve data.width, data.height
+(dimensiones originales orientadas) y data.thumbnail_base64 (WEBP hasta 384 px, sin metadatos).
+No almacena originales ni miniaturas, no crea Asset ni confirma identidad o derechos.
+Si falla la descarga, la dimensión sigue desconocida. El panel verifica progresivamente seis
+candidatos por tanda, permite ajustar el umbral inicial de 800 px y mostrar iguales/mayores,
+menores o todos. El filtro se aplica sólo a dimensiones verificadas en el panel; no es aún
+un filtro remoto exhaustivo ni sustituye el contrato de entrega original a un ERP.

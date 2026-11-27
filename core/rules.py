@@ -70,13 +70,51 @@ def validate_rules(rules):
             raise ServiceError("invalid_rules", "Equivalencias inválidas")
     return rules
 
+def volume_text(text):
+    # Common compact packaging notation: x1L, x1000ml. Do not split model IDs.
+    return re.sub(r"(?<!\w)x(?=\d+(?:[.,]\d+)?\s*(?:ml|cc|litros?|lts?|l)(?![a-z]))",
+                  "x ", normalize(text))
+
+
+def volume_values(text):
+    return {value[1] for match in MEASURE.finditer(volume_text(text))
+            if (value := measurement(match.group(0), "volume")) is not None}
+
+
+def comparison_tokens(text):
+    def canonical(match):
+        value = measurement(match.group(0), "volume")
+        if value is None:
+            return match.group(0)
+        # Decimal fixed-point form unifies e.g. 1 litro, 1 Lt and 1000 ml.
+        return " volumen_" + format(value[1].normalize(), "f") + " "
+    return set(re.findall(r"\w+", MEASURE.sub(canonical, volume_text(text))))
+
+
 def classify(query, candidate, rules):
     title = normalize(candidate["title"])
-    tokens = set(re.findall(r"\w+", normalize(query["name"])))
-    matched = len(tokens & set(re.findall(r"\w+", title))) / max(len(tokens), 1)
+    tokens = comparison_tokens(query["name"])
+    matched = len(tokens & comparison_tokens(title)) / max(len(tokens), 1)
     reasons, conflict, missing = [], False, matched < 0.7
     if matched < 0.7:
         reasons.append("Nombre insuficiente")
+    # Infer only an unambiguous requested volume from free text. A title
+    # containing both the requested and a different volume is contradictory.
+    requested_volumes = volume_values(query["name"])
+    explicit = measurement(query.get("attributes", {}).get("volume", ""), "volume")
+    if explicit is not None:
+        requested_volumes = {explicit[1]}
+    if len(requested_volumes) == 1:
+        actual_volumes = volume_values(title)
+        actual = measurement(candidate.get("attributes", {}).get("volume", ""), "volume")
+        if actual is not None:
+            actual_volumes.add(actual[1])
+        if actual_volumes - requested_volumes:
+            conflict = True
+            reasons.append("Volumen contradictorio")
+        elif not actual_volumes:
+            missing = True
+            reasons.append("Volumen sin evidencia")
     for word in rules.get("exclusions", []):
         if normalize(word) in title:
             conflict = True

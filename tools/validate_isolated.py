@@ -203,13 +203,30 @@ def main():
                 page.wait_for_selector("#editor", state="hidden")
                 page.locator("nav").get_by_role("button", name="Buscador de prueba", exact=True).click()
                 page.get_by_label("Producto", exact=True).fill("Champú")
+                page.locator(".search-advanced summary").click()
                 page.get_by_label("Marca · opcional", exact=True).fill("Marca Demo")
                 page.locator("#search-profile").select_option("belleza")
-                page.get_by_label("volume · opcional", exact=True).fill("1000 ml")
+                page.get_by_label("Volumen · opcional", exact=True).fill("1000 ml")
                 page.locator('select[name="kind"]').select_option("images")
+                # No real external downloads from the browser validation fixture.
+                import base64
+                thumbnail = base64.b64encode(thumb).decode("ascii")
+                # Install the response before submitting the search.
+                page.route("**/api/v1/candidates/*/preview",
+                    lambda route: route.fulfill(json={"data": {"width": 1200, "height": 900,
+                        "thumbnail_base64": thumbnail}, "meta": {}}))
                 page.locator("#test-search").get_by_role("button", name="Buscar", exact=True).click()
-                page.wait_for_selector(".result-item")
+                page.wait_for_selector("#gallery-match .candidate-card img")
                 assert "Preferente" in page.locator("#search-results").inner_text()
+                assert "1200 × 900 px" in page.locator("#gallery-match").inner_text()
+                page.locator("#gallery-mode").select_option("low")
+                assert page.locator("#gallery-match .candidate-card:visible").count() == 0
+                page.locator("#gallery-mode").select_option("all")
+                assert page.locator("#gallery-match .candidate-card:visible").count() == 1
+                page.locator("#gallery-match .candidate-zoom").click()
+                page.wait_for_selector("dialog[open] .review-image")
+                page.keyboard.press("Escape")
+                page.unroute("**/api/v1/candidates/*/preview")
                 page.locator("nav").get_by_role("button", name="Resumen", exact=True).click()
                 page.wait_for_selector(".metric-value")
                 page.locator("#toast").wait_for(state="hidden")
