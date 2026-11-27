@@ -56,7 +56,6 @@ def storage_lock():
         os.close(descriptor)
 
 def normalize_image(data):
-    Image.MAX_IMAGE_PIXELS = settings.BM_MAX_PIXELS
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)

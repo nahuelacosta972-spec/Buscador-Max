@@ -110,3 +110,23 @@ def test_lock_contention(http, candidate, library, network):
     with (library / ".write.lock").open("w") as stream:
         fcntl.flock(stream, fcntl.LOCK_EX)
         assert import_request(http, candidate).status_code == 429
+
+
+def test_failed_import_does_not_poison_other_decoders():
+    from django.test import override_settings
+    from core.previews import preview_bytes
+    from core.thumbnails import _thumbnail
+
+    data = image_bytes()
+    original_limit = Image.MAX_IMAGE_PIXELS
+
+    with override_settings(BM_MAX_PIXELS=50):
+        with pytest.raises(ServiceError):
+            normalize_image(data)
+
+    assert Image.MAX_IMAGE_PIXELS == original_limit
+    assert preview_bytes(data)["width"] == 80
+    assert _thumbnail(data)
+
+    normalize_image(data)
+    assert Image.MAX_IMAGE_PIXELS == original_limit
