@@ -1,0 +1,47 @@
+# Credenciales y configuración real
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.kdbx
+id_rsa*
+id_ed25519*
+secrets/
+credentials/
+config/local/
+config/private/
+deploy/local/
+*.local.yml
+*.local.yaml
+*.local.json
+# Datos operativos
+data/
+media/
+uploads/
+library/
+backups/
+logs/
+*.log
+*.db
+*.sqlite
+*.sqlite3
+*.dump
+*.sql.gz
+# Entornos y artefactos
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+node_modules/
+.DS_Store
