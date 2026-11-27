@@ -101,3 +101,14 @@ class ProductIn(StrictSchema):
     image_url: str = Field(default="", max_length=2000)
     manufacturer_code: str = Field(default="", max_length=100)
     barcode: str = Field(default="", max_length=80)
+
+
+class OriginalIn(StrictSchema):
+    expected_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    rights: str = Field(min_length=10, max_length=500)
+    visual_confirmed: bool
+    rights_confirmed: bool
+
+
+class ThumbnailBatchIn(StrictSchema):
+    candidate_ids: list[Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]] = Field(min_length=1, max_length=10)

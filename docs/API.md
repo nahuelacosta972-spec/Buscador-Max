@@ -74,3 +74,40 @@ Si falla la descarga, la dimensión sigue desconocida. El panel verifica progres
 candidatos por tanda, permite ajustar el umbral inicial de 800 px y mostrar iguales/mayores,
 menores o todos. El filtro se aplica sólo a dimensiones verificadas en el panel; no es aún
 un filtro remoto exhaustivo ni sustituye el contrato de entrega original a un ERP.
+
+
+### Entrega explícita de original a integrador
+
+POST /api/v1/candidates/{candidate_id}/original requiere search y deliver.
+No concede importación, aprobación ni acceso a biblioteca. La vista previa incluye
+original_sha256 y delivery_allowed (elegibilidad al consultar, no garantía).
+Requiere búsqueda de imágenes completada propia, candidato no excluido,
+fuente de búsqueda vigente y catálogo del mismo host asignado y autorizado
+explícitamente para importación. Payload: expected_sha256 (de la vista previa),
+rights (evidencia documentada 10–500 caracteres), visual_confirmed=true,
+rights_confirmed=true. Se revalida cuota, concurrencia, robots, TLS y límites,
+sin redirecciones. Si cambian los bytes respecto a la vista previa, HTTP 409.
+Entrega JPEG/PNG/WEBP original exacto, sin persistirlo en biblioteca ni recomprimir,
+cabeceras X-BM-Original-SHA256 y X-BM-Source-Id. Auditoría central image.deliver
+referencia candidato; el integrador debe conservar identidad, evidencia de derechos,
+hash y resultado de guardado en su auditoría. No habilitar deliver para clientes
+existentes automáticamente. No registrar derechos ficticios ni autorizar un host
+sólo porque apareció en un buscador.
+
+### Galería ligera de miniaturas
+
+POST /api/v1/thumbnails con {"candidate_ids": [...]} acepta hasta diez IDs propios.
+Requiere search. Las búsquedas devuelven has_thumbnail; sólo se conservan referencias
+explícitas del proveedor (thumbnail_src/thumbnail/thumbnail_url, HTTPS o data URI
+acotada). No se utiliza img_src como sustituto. El lote devuelve id, state
+(ready/missing/unavailable), thumbnail_base64 WebP de hasta 240 px si disponible.
+No afirma dimensiones originales. Fuente y tenant se revalidan; descarga fijada por DNS/TLS,
+robots y sin redirecciones; 256 KiB y 1024 px máximo de entrada, dos workers
+acotados dentro del slot existente, caché local 5 min por cliente/fuente y robots por host.
+El intervalo entre descargas del mismo host se respeta en el proceso; no aumentar
+workers del servicio sin evaluar un coordinador compartido. No se persiste el original.
+El original sólo se comprueba con POST /candidates/{id}/preview al elegir explícitamente;
+la entrega final conserva las confirmaciones, autorización de catálogo y hash original.
+HTTP 429 indica pausa temporal; no reintentar masivamente. Estado API anuncia
+capabilities thumbnail_batch y authorized_original. Sin referencias disponibles,
+mostrar tarjeta seleccionable sin miniatura, nunca descargar el original automáticamente.

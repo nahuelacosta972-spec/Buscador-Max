@@ -445,6 +445,7 @@ const permissions = [
   ["import", "Importar imágenes"],
   ["approve", "Aprobar imágenes"],
   ["batch", "Procesar lotes"],
+  ["deliver", "Entregar original autorizado"],
 ];
 function clientEditor(c) {
   const x = c || {

@@ -1,4 +1,5 @@
 import hashlib
+import re
 import json
 import time
 from datetime import timedelta
@@ -22,6 +23,27 @@ def web_url(value):
         return value if parsed.scheme == "https" and parsed.hostname and not parsed.username and not parsed.password else ""
     except ValueError:
         return ""
+
+def thumbnail_ref(row, original):
+    # Only explicitly supplied thumbnail fields, never img_src or page URL.
+    for field in ("thumbnail_src", "thumbnail", "thumbnail_url"):
+        value = row.get(field)
+        if not isinstance(value, str) or value == original:
+            continue
+        if web_url(value):
+            try:
+                a, b = urlsplit(value), urlsplit(original)
+                if a.fragment or a.port not in (None, 443):
+                    continue
+                if (a.hostname, a.path, a.query) == (b.hostname, b.path, b.query):
+                    continue
+                return value
+            except ValueError:
+                continue
+        if len(value) <= 48_000 and re.fullmatch(r"data:image/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}", value):
+            return value
+    return ""
+
 
 def reserve_source(source):
     with transaction.atomic():
@@ -70,7 +92,8 @@ def metasearch(source, query, kind):
         if not url:
             continue
         results.append({"title": str(row.get("title", ""))[:500], "url": url,
-                        "image_url": image_url, "attributes": {}, "source": source})
+                        "image_url": image_url, "thumbnail_ref": thumbnail_ref(row, image_url) if kind == "images" else "",
+                        "attributes": {}, "source": source})
     # Do not persist upstream error text; it may contain private engine configuration.
     failures = bool(payload.get("unresponsive_engines"))
     return results, failures
@@ -120,7 +143,8 @@ def local_results(client, query, kind):
 def candidate_data(c):
     return {"id": c.id, "title": c.title, "url": c.url, "image_url": c.image_url,
             "source_id": c.source_id, "attributes": c.attributes, "score": c.score,
-            "classification": c.classification, "reasons": c.reasons, "verified": False}
+            "classification": c.classification, "reasons": c.reasons, "verified": False,
+            "has_thumbnail": bool(c.thumbnail_ref)}
 
 def search_data(search):
     return {"id": search.id, "kind": search.kind, "state": search.state, "degraded": search.degraded,
@@ -146,7 +170,7 @@ def perform_search(principal, query, kind="products"):
         if key in attrs and spec.get("type") == "measure" and not measurement(attrs[key], spec.get("dimension")):
             raise ServiceError("invalid_measurement", "Medida inválida: " + key)
     sources = list(client.sources.filter(enabled=True, terms_accepted=True).order_by("pk")[:4])
-    signature = {"ranking_version": 2, "query": query, "kind": kind, "rules": rules,
+    signature = {"ranking_version": 3, "query": query, "kind": kind, "rules": rules,
                  "sources": [(s.id, s.base_url, s.kind, s.trusted_internal) for s in sources],
                  "configuration": client.configuration,
                  "index_count": Product.objects.filter(client=client).count(),
@@ -161,7 +185,7 @@ def perform_search(principal, query, kind="products"):
         try:
             if previous:
                 Candidate.objects.bulk_create([Candidate(search=record, source=c.source, title=c.title, url=c.url,
-                    image_url=c.image_url, attributes=c.attributes, score=c.score, classification=c.classification, reasons=c.reasons)
+                    image_url=c.image_url, thumbnail_ref=c.thumbnail_ref, attributes=c.attributes, score=c.score, classification=c.classification, reasons=c.reasons)
                     for c in previous.candidates.all()])
                 record.cache_hit = True
                 record.source_states = previous.source_states
@@ -193,7 +217,7 @@ def perform_search(principal, query, kind="products"):
                     ranked.append((row, rank))
                 ranked.sort(key=lambda x: (x[1]["classification"] != "excluded", x[1]["score"]), reverse=True)
                 Candidate.objects.bulk_create([Candidate(search=record, source=row.get("source"), title=row["title"],
-                    url=row.get("url", ""), image_url=row.get("image_url", ""), attributes=row.get("attributes", {}), **rank)
+                    url=row.get("url", ""), image_url=row.get("image_url", ""), thumbnail_ref=row.get("thumbnail_ref", ""), attributes=row.get("attributes", {}), **rank)
                     for row, rank in ranked[:query.get("limit", 20)]])
                 record.source_states = states
                 record.degraded = any(s["state"] == "degraded" for s in states)

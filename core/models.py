@@ -98,6 +98,7 @@ class Candidate(models.Model):
     title = models.CharField(max_length=500)
     url = models.URLField(max_length=2000, blank=True)
     image_url = models.URLField(max_length=2000, blank=True)
+    thumbnail_ref = models.TextField(blank=True, default="")
     attributes = models.JSONField(default=dict)
     score = models.FloatField(default=0)
     classification = models.CharField(max_length=20, default="review")

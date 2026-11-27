@@ -99,3 +99,67 @@ def test_preview_no_upscale():
 ])
 def test_free_text_volume(title, expected):
     assert classify({"name": "Producto 1 litro"}, {"title": title}, {})["classification"] == expected
+
+
+def original_path(candidate):
+    return "/api/v1/candidates/" + candidate.id + "/original"
+
+
+def original_payload(**kw):
+    import hashlib
+    return {"expected_sha256": hashlib.sha256(photo()).hexdigest(),
+            "rights": "Permiso documentado del catálogo de prueba",
+            "visual_confirmed": True, "rights_confirmed": True, **kw}
+
+
+def authorized_catalog(tenant):
+    source = Source.objects.create(name="Catálogo ficticio autorizado", kind="catalog",
+        base_url="https://catalog.example.invalid/", enabled=True, terms_accepted=True,
+        import_allowed=True)
+    tenant.sources.add(source)
+    return source
+
+
+def test_delivery_exact_bytes_and_audit(http, tenant, candidate, monkeypatch):
+    from core.models import Audit
+    authorized_catalog(tenant)
+    mock_source(monkeypatch)
+    response = http.post(original_path(candidate), data=original_payload(), content_type="application/json")
+    assert response.status_code == 200, response.content
+    assert response.content == photo()
+    assert response["Content-Type"] == "image/png"
+    assert Audit.objects.filter(client=tenant, action="image.deliver", object_id=candidate.id).exists()
+    assert Asset.objects.count() == 0
+
+
+def test_delivery_without_catalog_denied(http, candidate, monkeypatch):
+    monkeypatch.setattr("core.previews.download", lambda *a, **kw: pytest.fail("not authorized"))
+    assert http.post(original_path(candidate), data=original_payload(), content_type="application/json").status_code == 403
+
+
+def test_delivery_requires_confirmation(http, tenant, candidate, monkeypatch):
+    authorized_catalog(tenant)
+    monkeypatch.setattr("core.previews.download", lambda *a, **kw: pytest.fail("not confirmed"))
+    assert http.post(original_path(candidate), data=original_payload(rights_confirmed=False), content_type="application/json").status_code == 403
+
+
+def test_delivery_changed_bytes_rejected(http, tenant, candidate, monkeypatch):
+    authorized_catalog(tenant)
+    mock_source(monkeypatch)
+    assert http.post(original_path(candidate), data=original_payload(expected_sha256="a"*64), content_type="application/json").status_code == 409
+
+
+def test_delivery_search_token_cannot_download(tenant, candidate, monkeypatch):
+    from core.auth import issue_key
+    authorized_catalog(tenant)
+    _, raw = issue_key(tenant, "Search only", ["search"])
+    monkeypatch.setattr("core.previews.download", lambda *a, **kw: pytest.fail("no delivery scope"))
+    client = HttpClient(HTTP_AUTHORIZATION="Bearer " + raw)
+    assert client.post(original_path(candidate), data=original_payload(), content_type="application/json").status_code == 403
+
+
+def test_delivery_other_tenant_rejected(http, candidate, other, monkeypatch):
+    candidate.search.client = other
+    candidate.search.save()
+    monkeypatch.setattr("core.previews.download", lambda *a, **kw: pytest.fail("foreign candidate"))
+    assert http.post(original_path(candidate), data=original_payload(), content_type="application/json").status_code == 404

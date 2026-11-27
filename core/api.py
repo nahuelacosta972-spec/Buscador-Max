@@ -5,19 +5,20 @@ from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import transaction, IntegrityError, connection
 from django.db.models import Sum, Avg, Count, Q
-from django.http import FileResponse, Http404
+from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from ninja import NinjaAPI
 from ninja.errors import ValidationError, AuthenticationError, AuthorizationError, HttpError
 from .auth import TokenAuth, PanelAuth, require, issue_key, audit
 from .models import Client, Credential, Profile, Source, Search, Candidate, Asset, Audit, Batch, Product
-from .schemas import SearchIn, ClientIn, KeyIn, ProfileIn, SourceIn, ImportIn, ApprovalIn, BatchIn, ShareIn, ProductIn
+from .schemas import SearchIn, ClientIn, KeyIn, ProfileIn, SourceIn, ImportIn, ApprovalIn, BatchIn, ShareIn, ProductIn, OriginalIn, ThumbnailBatchIn
 from .errors import ServiceError
 from .rules import validate_rules, normalize
 from .search import perform_search, search_data, candidate_data, check_source, web_url
 from .images import import_image, accessible_assets, asset_data, asset_path, library_ready
-from .previews import candidate_preview
+from .previews import candidate_preview, candidate_original
+from .thumbnails import thumbnails
 
 api = NinjaAPI(title="Buscador Max", version="1.0.0", docs_url=None, openapi_url=None,
                auth=[TokenAuth(), PanelAuth()])
@@ -68,7 +69,7 @@ def status(request):
     principal = require(request)
     with connection.cursor() as cursor:
         cursor.execute("SELECT 1")
-    return ok({"state": "operational", "version": "0.1.0", "client_id": principal.client.id})
+    return ok({"state": "operational", "version": "0.2.0", "client_id": principal.client.id, "capabilities": ["thumbnail_batch", "authorized_original"]})
 
 @api.get("/profiles", tags=["Perfiles"])
 def profiles(request):
@@ -93,12 +94,33 @@ def candidate_detail(request, candidate_id: str):
     p = require(request, "search")
     return ok(candidate_data(get_object_or_404(Candidate, pk=candidate_id, search__client=p.client)))
 
+@api.post("/thumbnails", tags=["Búsquedas"])
+def preview_thumbnails(request, payload: ThumbnailBatchIn):
+    return ok(thumbnails(require(request, "search"), payload.candidate_ids))
+
+
 @api.post("/candidates/{candidate_id}/preview", tags=["Búsquedas"])
 def preview_candidate(request, candidate_id: str):
     p = require(request, "search")
     candidate = get_object_or_404(Candidate.objects.select_related("search", "source"),
                                   pk=candidate_id, search__client=p.client)
     return ok(candidate_preview(p, candidate))
+
+@api.post("/candidates/{candidate_id}/original", tags=["Búsquedas"])
+def deliver_candidate(request, candidate_id: str, payload: OriginalIn):
+    p = require(request, "deliver")
+    if "search" not in p.permissions:
+        raise ServiceError("forbidden", "La entrega requiere permiso de búsqueda", 403)
+    candidate = get_object_or_404(Candidate.objects.select_related("search", "source"),
+                                  pk=candidate_id, search__client=p.client)
+    data, mime, source_id = candidate_original(p, candidate, payload)
+    response = HttpResponse(data, content_type=mime)
+    response["Cache-Control"] = "private, no-store"
+    response["X-Content-Type-Options"] = "nosniff"
+    response["X-BM-Source-Id"] = str(source_id)
+    response["X-BM-Original-SHA256"] = payload.expected_sha256
+    return response
+
 
 @api.get("/library", tags=["Biblioteca"])
 def library(request, q: str = "", state: str = "", page: int = 1):

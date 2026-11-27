@@ -11,7 +11,7 @@ from .models import Credential, Client, Gate, Lease, Audit, Operator
 from .errors import ServiceError
 from django.conf import settings
 
-PERMISSIONS = {"search", "library", "import", "approve", "batch"}
+PERMISSIONS = {"search", "library", "import", "approve", "batch", "deliver"}
 
 @dataclass
 class Principal:
