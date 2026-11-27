@@ -1,0 +1,10 @@
+[Unit]
+Description=Process Buscador Max batches periodically
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=1min
+Unit=buscador-max-candidate-jobs.service
+
+[Install]
+WantedBy=timers.target

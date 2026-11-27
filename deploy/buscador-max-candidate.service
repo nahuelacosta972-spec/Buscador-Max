@@ -1,0 +1,38 @@
+[Unit]
+Description=Buscador Max isolated candidate
+After=network.target
+# Copy and adapt privately only after host audit. No existing unit is replaced.
+
+[Service]
+Type=simple
+User=buscador-app
+Group=buscador-app
+WorkingDirectory=/opt/buscador-max-candidate/current
+EnvironmentFile=/etc/buscador-max-candidate/service.env
+ExecStart=/opt/buscador-max-candidate/current/.venv/bin/gunicorn buscadormax.wsgi:application --bind unix:/run/buscador-max-candidate/api.sock --workers 1 --threads 2 --timeout 120 --max-requests 300 --max-requests-jitter 30 --error-logfile -
+RuntimeDirectory=buscador-max-candidate
+RuntimeDirectoryMode=0750
+UMask=0077
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=130
+CPUQuota=100%
+CPUWeight=20
+IOWeight=20
+MemoryMax=768M
+TasksMax=64
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictSUIDSGID=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+# Replace in the PRIVATE copy with the dedicated mounted library and collected static directory.
+ReadWritePaths=/srv/buscador-max-candidate/library /srv/buscador-max-candidate/static
+# Add RequiresMountsFor and BindsTo for the actual library mount in the PRIVATE host copy.
+
+[Install]
+WantedBy=multi-user.target

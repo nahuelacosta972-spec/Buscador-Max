@@ -1,0 +1,20 @@
+[Unit]
+Description=Buscador Max bounded batch worker
+After=network.target
+
+[Service]
+Type=oneshot
+User=buscador-app
+Group=buscador-app
+WorkingDirectory=/opt/buscador-max-candidate/current
+EnvironmentFile=/etc/buscador-max-candidate/service.env
+ExecStart=/opt/buscador-max-candidate/current/.venv/bin/python manage.py runjobs --max-jobs 1
+UMask=0077
+CPUQuota=50%
+CPUWeight=10
+MemoryMax=384M
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+TimeoutStartSec=3600

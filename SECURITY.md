@@ -14,4 +14,8 @@ En caso de exposición accidental de credenciales, revocarlas y rotarlas de inme
 
 ## Estado
 
-Proyecto en desarrollo, sin versión estable ni garantías de seguridad de producción. Las medidas descritas son requisitos, no certificación de implementación.
+Proyecto en desarrollo, candidata 0.1.0, sin versión estable ni certificación de seguridad de producción. Las pruebas ejecutadas y sus límites se documentan en `docs/VALIDACION.md`.
+
+La implementación incluye permisos por cliente, sesiones con CSRF, claves aleatorias con verificadores no recuperables, cuotas y concurrencia PostgreSQL, biblioteca aislada, descarga HTTPS con DNS fijado, límites y revisión humana. La excepción de fuente interna es exclusiva del administrador para SearXNG; no se utiliza para URLs de imágenes o catálogos.
+
+La instalación requiere acceso privado, HTTPS o transporte protegido, cuenta sin privilegios, almacenamiento montado con barrera de permisos subyacentes y base dedicada. El clúster de prueba no es una configuración de producción. No conectar runners privados a pull requests públicos ni ejecutar instrucciones de fuentes externas como código.
